@@ -15,7 +15,17 @@ object HomeSection {
     const val LATEST = "LATEST"        // everything, newest first
     const val UPDATED = "UPDATED"      // recently changed articles
     const val SPACE_DEFENSE = "SPACE_DEFENSE" // space and defense/military news, by subject rather than place
-    val defaults = listOf(LOCAL, "CA-SK", "CA", "US", "C-EU", "CN", "WORLD", SPACE_DEFENSE, MULTI)
+    const val BUSINESS = "BUSINESS"    // business & economy, by subject
+    const val SCITECH = "SCITECH"      // science & technology, by subject or publisher
+    /** Wider-world sections added in v11: short lists, folded by default. */
+    val worldRegions = listOf("C-ME", "C-AF", "C-SA", "C-OC")
+    val defaults = listOf(LOCAL, "CA-SK", "CA", "US", "C-EU", "CN") + worldRegions +
+        listOf("WORLD", BUSINESS, SCITECH, SPACE_DEFENSE, MULTI)
+
+    /** Topics and publisher categories behind the two subject sections. */
+    val businessTopics = listOf("Business & Economy")
+    val scitechTopics = listOf("Science", "Technology", "Artificial Intelligence")
+    val scitechCategories = listOf("Science", "Technology")
 
     /** Home opens with only the top two sections expanded; the rest start folded. */
     fun defaultCollapsed(sections: List<String>): Set<String> = sections.drop(2).toSet()
@@ -66,7 +76,7 @@ data class AppSettings(
 )
 
 /** Bump when SourceDirectory changes need applying to existing installs (see Repository.applyDirectoryUpdates). */
-const val DIRECTORY_VERSION = 10
+const val DIRECTORY_VERSION = 11
 
 class SettingsStore(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)

@@ -278,6 +278,7 @@ fun ReaderScreen(articleId: Long, nav: Nav) {
                         OutlinedButton(onClick = { openUrl(ctx, a.url) }) { Text("Open original") }
                         OutlinedButton(onClick = { nav.navigate("history/${a.id}") }) { Text("History (${a.versionCount})") }
                     }
+                    RedditDiscussion(a.url)
                 }
             }
         }

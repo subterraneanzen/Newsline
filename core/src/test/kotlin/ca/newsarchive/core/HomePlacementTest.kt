@@ -1,6 +1,7 @@
 package ca.newsarchive.core
 
 import ca.newsarchive.core.home.HomePlacement
+import ca.newsarchive.core.home.HomeSizing
 import ca.newsarchive.core.home.HomePlacement.Candidate
 import ca.newsarchive.core.home.HomePlacement.Tag
 import kotlin.test.Test
@@ -102,5 +103,41 @@ class HomePlacementTest {
         // Europe and Asia: chosen publishers first, others after, newest first within each group.
         assertEquals(listOf(8L, 7L), r["C-EU"]); assertEquals(listOf(10L, 11L), r["C-AS"])
         assertEquals(true, ca.newsarchive.core.home.RegionSources.isPrimary("GB", "www.bbc.co.uk"))
+    }
+
+    @Test fun onePublisherCantFillASection() {
+        val secs = listOf(HomePlacement.Place("US", "US"))
+        fun c(id: Long, host: String) = Candidate(id, 1, listOf(Tag("US", 0.9, false)), host = host)
+        // Six NBC stories (newest), then CNN, ABC and NPR. Cap 2: NBC gets two, and every other outlet gets in.
+        val list = (1L..6L).map { c(it, "www.nbcnews.com") } + listOf(c(7, "www.cnn.com"), c(8, "abcnews.go.com"), c(9, "www.npr.org"))
+        val r = HomePlacement.assign(secs, list, sizes = mapOf("US" to 5), publisherCaps = mapOf("US" to 2))
+        // Main publishers first (newest first among them), then NPR.
+        assertEquals(listOf(1L, 2L, 7L, 8L, 9L), r["US"])
+    }
+
+    @Test fun capLeavesRoomEmptyRatherThanFlooding() {
+        val secs = listOf(HomePlacement.Place("C-AF", "C-AF"))
+        val list = (1L..5L).map { Candidate(it, 1, listOf(Tag("ZA", 0.9, false)), host = "allafrica.com") }
+        assertEquals(listOf(1L, 2L), HomePlacement.assign(secs, list, sizes = mapOf("C-AF" to 3), publisherCaps = mapOf("C-AF" to 2))["C-AF"])
+    }
+
+    @Test fun localStoriesStayLocalOverTopics() {
+        val secs = listOf(
+            HomePlacement.Place("LOCAL", "CA-SK:saskatoon"), HomePlacement.Place("CA-SK", "CA-SK"),
+            HomePlacement.Subject("BUSINESS", setOf("Business & Economy"), yieldTo = setOf("CA-SK")), HomePlacement.CatchAll("WORLD"),
+        )
+        val biz = listOf(HomePlacement.TopicScore("Business & Economy", 0.9))
+        assertEquals("LOCAL", HomePlacement.bestSection(secs, Candidate(1, 1, listOf(Tag("CA-SK:saskatoon", 0.9, false)), biz))?.key)
+        assertEquals("BUSINESS", HomePlacement.bestSection(secs, Candidate(2, 1, listOf(Tag("US", 0.9, false)), biz))?.key)
+    }
+
+    @Test fun localSectionsGetMoreRoom() {
+        val home = "CA-SK:saskatoon"
+        fun p(code: String) = HomePlacement.Place(code, code)
+        val local = HomePlacement.Place("LOCAL", home)
+        assertEquals(8, HomeSizing.size(local, home)); assertEquals(3, HomeSizing.publisherCap(local, home))
+        assertEquals(6, HomeSizing.size(p("CA-SK"), home)); assertEquals(3, HomeSizing.publisherCap(p("CA-SK"), home))
+        assertEquals(5, HomeSizing.size(p("CA"), home)); assertEquals(2, HomeSizing.publisherCap(p("CA"), home))
+        assertEquals(4, HomeSizing.size(p("US"), home)); assertEquals(3, HomeSizing.size(p("C-ME"), home))
     }
 }

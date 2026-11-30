@@ -20,6 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -57,6 +64,7 @@ import ca.newsarchive.app.ui.components.CollapsibleSectionHeader
 import ca.newsarchive.app.ui.components.SectionCard
 import ca.newsarchive.core.geo.Gazetteer
 import ca.newsarchive.core.home.HomePlacement
+import ca.newsarchive.core.home.HomeSizing
 import ca.newsarchive.core.home.RegionSources
 import ca.newsarchive.core.text.TextNormalizer
 import ca.newsarchive.core.text.UrlCanonicalizer
@@ -76,6 +84,7 @@ private object HomeMemory {
     var total = -1
     var placed: Map<String, List<ArticleListItem>>? = null
     var stories: List<StoryListItem>? = null
+    var topStories: List<StoryListItem>? = null
     /** Finish time of the last collection the page has already taken in. */
     var lastSync: Long? = null
 }
@@ -86,6 +95,8 @@ fun sectionTitle(code: String, homePlace: String): String = when (code) {
     HomeSection.LATEST -> "Latest"
     HomeSection.UPDATED -> "Recently updated articles"
     HomeSection.SPACE_DEFENSE -> "Space Defense News"
+    HomeSection.BUSINESS -> "Business & Economy"
+    HomeSection.SCITECH -> "Science & Tech"
     Gazetteer.WORLD_CODE -> "World"
     Gazetteer.SPACE_CODE -> "Space"
     else -> Gazetteer.get(code)?.name ?: code
@@ -151,6 +162,7 @@ fun HomeScreen(nav: Nav) {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
+        topStories(nav, from)
         val toggle: (String) -> Unit = { code ->
             c.settings.update { s ->
                 s.copy(collapsedSections = if (code in s.collapsedSections) s.collapsedSections - code else s.collapsedSections + code)
@@ -191,7 +203,19 @@ fun sectionFilter(code: String, homePlace: String, from: Long?, limit: Int): Art
     HomeSection.LATEST, Gazetteer.WORLD_CODE -> ArticleFilter(from = from, limit = limit)
     HomeSection.UPDATED -> ArticleFilter(minVersions = 2, from = from, limit = limit)
     HomeSection.SPACE_DEFENSE -> spaceDefenseFilter(limit = limit, from = from)
+    HomeSection.BUSINESS -> ArticleFilter(anyTopics = HomeSection.businessTopics, minTopicConfidence = 0.6, from = from, limit = limit)
+    HomeSection.SCITECH -> ArticleFilter(
+        anyTopics = HomeSection.scitechTopics, anySourceCategories = HomeSection.scitechCategories,
+        minTopicConfidence = 0.6, from = from, limit = limit,
+    )
     else -> ArticleFilter(placeCode = code, from = from, limit = limit)
+}
+
+/** The home province (or the home place itself if it is a province or larger): subject sections leave its stories alone. */
+private fun localYield(homePlace: String): Set<String> {
+    val region = (listOfNotNull(Gazetteer.get(homePlace)) + Gazetteer.ancestors(homePlace))
+        .firstOrNull { it.level.depth == ca.newsarchive.core.geo.GeoLevel.REGION.depth }
+    return setOf(region?.code ?: homePlace)
 }
 
 /** Local midnight at the start of the day [daysBack] days before today. */
@@ -210,10 +234,19 @@ private fun homePlacement(c: AppContainer, sections: List<String>, homePlace: St
             HomeSection.LATEST, Gazetteer.WORLD_CODE -> HomePlacement.CatchAll(code)
             HomeSection.UPDATED -> HomePlacement.Updated(code)
             HomeSection.SPACE_DEFENSE -> HomePlacement.Publisher(code, HomeSection.spaceDefenseHosts.toSet())
+            // Subject sections give way to the home province, so local business or science stays local.
+            HomeSection.BUSINESS -> HomePlacement.Subject(code, HomeSection.businessTopics.toSet(), minConfidence = 0.6, yieldTo = localYield(homePlace))
+            HomeSection.SCITECH -> HomePlacement.Subject(
+                code, HomeSection.scitechTopics.toSet(), sourceCategories = HomeSection.scitechCategories.toSet(),
+                minConfidence = 0.6, yieldTo = localYield(homePlace),
+            )
             else -> HomePlacement.Place(code, code, dropOutsideTeamSports = code in OutsideTeamSports.filteredSections)
         }
-        section to sectionFilter(code, homePlace, from, 40)
+        // A wide pool, so one source's fresh batch can't push everyone else out before the picking starts.
+        section to sectionFilter(code, homePlace, from, 120)
     }
+    val sizes = specs.associate { (sec, _) -> sec.key to HomeSizing.size(sec, homePlace) }
+    val caps = specs.associate { (sec, _) -> sec.key to HomeSizing.publisherCap(sec, homePlace) }
     if (specs.isEmpty()) return flowOf(emptyMap())
     return combine(specs.map { c.db.articles().observeList(ArticleQuery.build(it.second)) }) { it.toList() }.map { lists ->
         val pool = lists.flatten().distinctBy { it.id }.sortedByDescending { it.sortTime }
@@ -231,7 +264,7 @@ private fun homePlacement(c: AppContainer, sections: List<String>, homePlace: St
             )
         }
         val byId = pool.associateBy { it.id }
-        HomePlacement.assign(specs.map { it.first }, candidates).mapValues { (_, ids) -> ids.mapNotNull(byId::get) }
+        HomePlacement.assign(specs.map { it.first }, candidates, sizes = sizes, publisherCaps = caps).mapValues { (_, ids) -> ids.mapNotNull(byId::get) }
     }
 }
 
@@ -348,5 +381,57 @@ fun SectionScreen(code: String, nav: Nav) {
             list, nav, canLoadMore = list.size >= limit, onLoadMore = { limit += 60 },
             empty = { EmptyState("Nothing in this period", "No articles for this section in the last $days days.") },
         )
+    }
+}
+
+/**
+ * Top stories: the biggest stories right now, i.e. those covered by three or more publishers in the feed
+ * window, most widely covered first. A compact strip of cards at the top of the home page; tapping one
+ * opens the side-by-side coverage.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+private fun LazyListScope.topStories(nav: Nav, since: Long) {
+    item(key = "top-stories") {
+        val c = LocalContainer.current
+        val stories by remember(since) {
+            c.db.stories().observeMultiSource(3, since, 30).map { l ->
+                l.sortedWith(compareByDescending<StoryListItem> { it.publisherCount }.thenByDescending { it.lastPublishedAt }).take(8)
+            }
+        }.collectAsState(HomeMemory.topStories)
+        val list = stories ?: return@item
+        HomeMemory.topStories = list
+        if (list.isEmpty()) return@item
+        Column(Modifier.padding(vertical = 4.dp)) {
+            Text(
+                "Top stories", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(list, key = { it.id }) { s ->
+                    Card(
+                        onClick = { nav.openCompare(s.id) },
+                        modifier = Modifier.width(260.dp).height(132.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    ) {
+                        Column(Modifier.padding(12.dp).fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                s.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                                maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Column {
+                                Text(
+                                    "${s.publisherCount} publishers · ${Fmt.relative(s.lastPublishedAt)}",
+                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                                )
+                                s.publishers?.let {
+                                    Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

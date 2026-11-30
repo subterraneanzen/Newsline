@@ -30,6 +30,11 @@ object HomePlacement {
         val placeCodes: Set<String> = emptySet(),
         val sourceCategories: Set<String> = emptySet(),
         val minConfidence: Double = 0.5,
+        /**
+         * Place codes this subject gives way to: an article tagged (directly) with one of these places, or
+         * a place inside one, stays in its place section. Keeps Saskatchewan business or science stories local.
+         */
+        val yieldTo: Set<String> = emptySet(),
     ) : Section
     /**
      * A section fed by named publishers only: an article belongs here when it was published on one of
@@ -60,8 +65,21 @@ object HomePlacement {
         return hosts.any { val w = it.lowercase().removePrefix("www."); h == w || h.endsWith(".$w") }
     }
 
-    /** [candidates] newest first; returns up to [perSection] article ids per section key, newest first. */
-    fun assign(sections: List<Section>, candidates: List<Candidate>, perSection: Int = 5): Map<String, List<Long>> {
+    /**
+     * [candidates] newest first; returns each section's article ids, newest first.
+     *
+     * Each section shows [sizes] articles (default [perSection]), and no publisher gets more than its
+     * [publisherCaps] share of a section (default: no limit). Publishers are taken in turns: first one
+     * article from each, then a second from each, and so on, so one busy outlet can't fill a section.
+     * In a region with chosen main publishers, theirs are picked (and listed) first.
+     */
+    fun assign(
+        sections: List<Section>,
+        candidates: List<Candidate>,
+        perSection: Int = 5,
+        sizes: Map<String, Int> = emptyMap(),
+        publisherCaps: Map<String, Int> = emptyMap(),
+    ): Map<String, List<Long>> {
         val all = sections.associate { it.key to ArrayList<Candidate>() }
         val seen = HashSet<Long>()
         for (a in candidates) {
@@ -77,12 +95,37 @@ object HomePlacement {
         val byKey = sections.associateBy { it.key }
         return all.mapValues { (key, list) ->
             val s = byKey.getValue(key)
-            // In a region with chosen main publishers, theirs come first (newest first); others fill the rest.
-            val ordered = if (s is Place && RegionSources.ruleFor(s.code) != null)
-                list.sortedByDescending { RegionSources.isPrimary(s.code, it.host) } // stable: keeps newest-first within each group
-            else list
-            ordered.take(perSection).map { it.id }
+            val primary: (Candidate) -> Boolean =
+                if (s is Place && RegionSources.ruleFor(s.code) != null) { c -> RegionSources.isPrimary(s.code, c.host) } else { _ -> false }
+            pickDiverse(list, primary, sizes[key] ?: perSection, publisherCaps[key] ?: Int.MAX_VALUE).map { it.id }
         }
+    }
+
+    /** Publisher key for the per-publisher cap: the host without "www."; articles with no host are never capped. */
+    private fun publisherKey(c: Candidate): String = c.host?.lowercase()?.removePrefix("www.") ?: "#${c.id}"
+
+    /**
+     * Picks up to [size] of [list] (newest first), at most [cap] per publisher, taking publishers in turns.
+     * [primary] articles are picked before the rest and listed first; each group stays newest first.
+     */
+    fun pickDiverse(list: List<Candidate>, primary: (Candidate) -> Boolean, size: Int, cap: Int): List<Candidate> {
+        val chosen = LinkedHashSet<Candidate>()
+        val counts = HashMap<String, Int>()
+        val (first, rest) = list.partition(primary)
+        for (group in listOf(first, rest)) {
+            val maxRound = minOf(cap, group.size)
+            for (round in 1..maxRound) {
+                for (a in group) {
+                    if (chosen.size >= size) break
+                    if (a in chosen) continue
+                    val k = publisherKey(a)
+                    if ((counts[k] ?: 0) < round) { chosen += a; counts[k] = (counts[k] ?: 0) + 1 }
+                }
+            }
+        }
+        val firstIds = first.mapTo(HashSet()) { it.id }
+        val order = list.withIndex().associate { it.value.id to it.index }
+        return chosen.sortedWith(compareBy<Candidate> { if (it.id in firstIds) 0 else 1 }.thenBy { order.getValue(it.id) })
     }
 
     /** Added to a subject match so it outranks place sections (whose scores stay below ~110). */
@@ -100,7 +143,7 @@ object HomePlacement {
                     // Confidence decides between different places; depth breaks ties in favour of the more specific section.
                     conf?.let { it * 100 + (Gazetteer.get(s.code)?.level?.depth ?: 0) }
                 }
-                is Subject -> {
+                is Subject -> if (s.yieldTo.isNotEmpty() && direct.any { t -> s.yieldTo.any { y -> t.code == y || Gazetteer.isAncestor(y, t.code) } }) null else {
                     val conf = listOfNotNull(
                         a.topics.filter { it.topic in s.topics && it.confidence >= s.minConfidence }.maxOfOrNull { it.confidence },
                         a.tags.filter { it.code in s.placeCodes }.maxOfOrNull { it.confidence },

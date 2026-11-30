@@ -89,9 +89,11 @@ class Collector(
         }
 
         val newIds = mutableListOf<Long>()
+        var undated = 0
         for (item in fresh) {
             if (System.currentTimeMillis() > deadline) break
-            val id = runCatching { processor.ingest(source, item) }.getOrNull()
+            val rank = if (item.publishedAt == null) undated++ else 0
+            val id = runCatching { processor.ingest(source, item, undatedRank = rank) }.getOrNull()
             if (id != null) { newIds += id; onArticle(id) }
         }
         db.sources().update(

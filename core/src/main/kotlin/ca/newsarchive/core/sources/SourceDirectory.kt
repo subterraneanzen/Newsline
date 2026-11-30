@@ -27,6 +27,9 @@ International|BBC News – World|https://feeds.bbci.co.uk/news/world/rss.xml|htt
 International|BBC News – Top Stories|https://feeds.bbci.co.uk/news/rss.xml|https://www.bbc.com/news|GB|en|N|N
 International|BBC News – Europe|https://feeds.bbci.co.uk/news/world/europe/rss.xml|https://www.bbc.com/news/world/europe|GB|en|N|N
 International|BBC News – Asia|https://feeds.bbci.co.uk/news/world/asia/rss.xml|https://www.bbc.com/news/world/asia|GB|en|N|N
+International|BBC News – Middle East|https://feeds.bbci.co.uk/news/world/middle_east/rss.xml|https://www.bbc.com/news/world/middle_east|GB|en|N|N
+International|BBC News – Africa|https://feeds.bbci.co.uk/news/world/africa/rss.xml|https://www.bbc.com/news/world/africa|GB|en|N|N
+International|BBC News – Latin America|https://feeds.bbci.co.uk/news/world/latin_america/rss.xml|https://www.bbc.com/news/world/latin_america|GB|en|N|N
 International|Al Jazeera English|https://www.aljazeera.com/xml/rss/all.xml|https://www.aljazeera.com|QA|en|N|Y
 International|The Guardian – World|https://www.theguardian.com/world/rss|https://www.theguardian.com/world|GB|en|N|Y
 International|The Guardian – Europe|https://www.theguardian.com/world/europe-news/rss|https://www.theguardian.com/world/europe-news|GB|en|N|N
@@ -74,6 +77,8 @@ Saskatchewan|Global News Saskatoon|https://globalnews.ca/saskatoon/feed/|https:/
 Saskatchewan|SASKTODAY.ca|https://www.sasktoday.ca/rss|https://www.sasktoday.ca|CA-SK|en|Y|N
 Saskatchewan|650 CKOM (Saskatoon)|https://www.ckom.com/feed/|https://www.ckom.com|CA-SK:saskatoon|en|Y|N
 Saskatchewan|paNOW (Prince Albert)|https://panow.com/feed/|https://panow.com|CA-SK:prince-albert|en|Y|Y
+Saskatchewan|battlefordsNOW|https://battlefordsnow.com/feed/|https://battlefordsnow.com|CA-SK:north-battleford|en|Y|N
+Saskatchewan|980 CJME (Regina)|https://www.cjme.com/feed/|https://www.cjme.com|CA-SK:regina|en|Y|N
 Canada – Provincial|CBC Manitoba|https://www.cbc.ca/webfeed/rss/rss-canada-manitoba|https://www.cbc.ca/news/canada/manitoba|CA-MB|en|Y|N
 Canada – Provincial|CBC Calgary|https://www.cbc.ca/webfeed/rss/rss-canada-calgary|https://www.cbc.ca/news/canada/calgary|CA-AB:calgary|en|Y|N
 Canada – Provincial|CBC Edmonton|https://www.cbc.ca/webfeed/rss/rss-canada-edmonton|https://www.cbc.ca/news/canada/edmonton|CA-AB:edmonton|en|Y|N
@@ -129,6 +134,7 @@ Asia|Rappler|https://www.rappler.com/feed/|https://www.rappler.com|PH|en|N|N
 Asia|The Diplomat|https://thediplomat.com/feed/|https://thediplomat.com|C-AS|en|N|N
 Oceania|ABC News (Australia) – Just In|https://www.abc.net.au/news/feed/51120/rss.xml|https://www.abc.net.au/news|AU|en|N|N
 Oceania|RNZ – World|https://www.rnz.co.nz/rss/world.xml|https://www.rnz.co.nz|NZ|en|N|N
+Oceania|RNZ – New Zealand|https://www.rnz.co.nz/rss/national.xml|https://www.rnz.co.nz/news/national|NZ|en|N|N
 Africa|AllAfrica – Latest|https://allafrica.com/tools/headlines/rdf/latest/headlines.rdf|https://allafrica.com|C-AF|en|N|N
 Africa|Daily Maverick|https://www.dailymaverick.co.za/dmrss/|https://www.dailymaverick.co.za|ZA|en|N|N
 Africa|Mail & Guardian|https://mg.co.za/feed/|https://mg.co.za|ZA|en|N|N

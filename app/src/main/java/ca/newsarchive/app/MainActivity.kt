@@ -95,6 +95,22 @@ private fun kotlinx.coroutines.CoroutineScope.launchStartup(c: AppContainer) = l
                 s.copy(homeSections = hs.take(at) + "CN" + hs.drop(at))
             }
         }
+        if (dirVersion < 11) c.settings.update { s ->
+            // New sections: Middle East, Africa, South America, Oceania just above World; Business and
+            // Science & Tech just below it. All start folded so the page stays local-first.
+            val HS = ca.newsarchive.app.data.HomeSection
+            val world = ca.newsarchive.core.geo.Gazetteer.WORLD_CODE
+            val regions = HS.worldRegions.filter { it !in s.homeSections }
+            val topics = listOf(HS.BUSINESS, HS.SCITECH).filter { it !in s.homeSections }
+            var hs = s.homeSections
+            val w = hs.indexOf(world)
+            hs = if (w >= 0) hs.take(w) + regions + world + topics + hs.drop(w + 1)
+            else {
+                val m = hs.indexOf(HS.MULTI).takeIf { it >= 0 } ?: hs.size
+                hs.take(m) + regions + topics + hs.drop(m)
+            }
+            s.copy(homeSections = hs, collapsedSections = s.collapsedSections + regions + topics)
+        }
         c.settings.update { it.copy(directoryVersion = ca.newsarchive.app.data.DIRECTORY_VERSION) }
     }
     c.images.trim()

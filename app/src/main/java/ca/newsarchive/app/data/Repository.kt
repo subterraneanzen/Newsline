@@ -183,6 +183,35 @@ class Repository(
                 ))
             }
         }
+        if (fromVersion < 11) {
+            // Broader coverage without flooding: more Saskatchewan outlets, plus a few free, easy-to-read
+            // publishers for the new Middle East, Africa, South America, Oceania, Business and Science & Tech
+            // sections. Each section is short and capped per publisher, so these fill gaps rather than flood.
+            val wanted = setOf(
+                // Saskatchewan (local comes first)
+                "https://www.sasktoday.ca/rss", "https://battlefordsnow.com/feed/", "https://www.cjme.com/feed/",
+                // Middle East
+                "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml", "https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml",
+                "https://www.timesofisrael.com/feed/", "https://www.middleeasteye.net/rss",
+                // Africa
+                "https://feeds.bbci.co.uk/news/world/africa/rss.xml", "https://allafrica.com/tools/headlines/rdf/latest/headlines.rdf",
+                "https://www.premiumtimesng.com/feed",
+                // South America
+                "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", "https://en.mercopress.com/rss", "https://www.batimes.com.ar/feed",
+                // Oceania
+                "https://www.abc.net.au/news/feed/51120/rss.xml", "https://www.rnz.co.nz/rss/national.xml",
+                // Business
+                "https://www.cbc.ca/webfeed/rss/rss-business",
+            )
+            for (d in SourceDirectory.all.filter { it.feedUrl in wanted }) {
+                val existing = findDuplicate(d.feedUrl)
+                if (existing == null) db.sources().insert(d.toEntity(enabled = true))
+                else if (!existing.enabled) db.sources().update(existing.copy(
+                    enabled = true, lastError = null, consecutiveFailures = 0,
+                    status = SourceStatus.UNKNOWN, statusNote = null, etag = null, lastModifiedHeader = null,
+                ))
+            }
+        }
     }
 
     private fun DirectorySource.toEntity(enabled: Boolean) = SourceEntity(

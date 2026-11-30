@@ -45,7 +45,11 @@ class ArticleProcessor(
     data class Body(val blocks: List<Block>, val status: ExtractionStatus, val note: String?)
 
     /** Returns the new article id, or null if it already existed. */
-    suspend fun ingest(source: SourceEntity, item: FeedItem, now: Long = System.currentTimeMillis()): Long? {
+    /**
+     * @param undatedRank position of this item among the feed's undated items (0 = first listed). Undated
+     *   items are spaced a few minutes apart in feed order instead of all landing at "now" together.
+     */
+    suspend fun ingest(source: SourceEntity, item: FeedItem, now: Long = System.currentTimeMillis(), undatedRank: Int = 0): Long? {
         val link = item.link?.takeIf { it.startsWith("http") } ?: return null
         // Video clips aren't articles: leave them out of the archive.
         if (ca.newsarchive.core.filter.VideoLinks.isVideo(link, item.title)) return null
@@ -86,7 +90,11 @@ class ArticleProcessor(
         // A city or province in the article's own address (CBC, CTV, Global, CKOM) outranks place names in the text.
         val geo = UrlGeo.apply(GeoClassifier.classify(title, body.blocks.texts(), item.categories, source.placeCode.takeIf { source.isLocal }), link)
         val topics = TopicClassifier.classify(title, body.blocks.texts(), item.categories + listOfNotNull(extracted?.section))
-        val sortTime = published?.coerceAtMost(now + 3_600_000) ?: now
+        // No publish date: use the sitemap's last-modified time, else space them out in feed order so a
+        // source's undated batch doesn't clump at the top of every section.
+        val sortTime = published?.coerceAtMost(now + 3_600_000)
+            ?: item.updatedAt?.coerceAtMost(now)
+            ?: (now - undatedRank.coerceIn(0, 288) * 5 * 60_000L)
         val lead = (item.summary ?: "") + " " + body.blocks.texts().take(3).joinToString(" ")
         val sig = StoryClusterer.signature(title, lead, geo.filter { it.level.depth >= 2 }.map { it.code }.toSet(), sortTime)
 

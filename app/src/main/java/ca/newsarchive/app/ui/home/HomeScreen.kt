@@ -230,7 +230,8 @@ fun windowStart(days: Int): Long =
 private fun homePlacement(c: AppContainer, sections: List<String>, homePlace: String, from: Long): Flow<Map<String, List<ArticleListItem>>> {
     val specs = sections.filter { it != HomeSection.MULTI }.map { code ->
         val section = when (code) {
-            HomeSection.LOCAL -> HomePlacement.Place(code, homePlace)
+            // Out-of-town stations (e.g. 980 CJME in Regina) go to the province section, not Local.
+            HomeSection.LOCAL -> HomePlacement.Place(code, homePlace, ownTownSourcesOnly = true)
             HomeSection.LATEST, Gazetteer.WORLD_CODE -> HomePlacement.CatchAll(code)
             HomeSection.UPDATED -> HomePlacement.Updated(code)
             HomeSection.SPACE_DEFENSE -> HomePlacement.Publisher(code, HomeSection.spaceDefenseHosts.toSet())
@@ -254,13 +255,22 @@ private fun homePlacement(c: AppContainer, sections: List<String>, homePlace: St
         val ids = pool.map { it.id }
         val tags = c.db.tags().geoForMany(ids).groupBy { it.articleId }
         val topics = if (specs.any { it.first is HomePlacement.Subject }) c.db.tags().topicsForMany(ids).groupBy { it.articleId } else emptyMap()
-        val categories = c.db.sources().all().associate { it.id to it.category }
+        val sources = c.db.sources().all()
+        val categories = sources.associate { it.id to it.category }
+        // Town a local station is based in (city-level sources only).
+        val sourceTown = sources.filter { it.isLocal && it.placeCode?.contains(':') == true }.associate { it.id to it.placeCode!! }
         val candidates = pool.map { a ->
             HomePlacement.Candidate(
                 a.id, a.versionCount, tags[a.id].orEmpty().map { HomePlacement.Tag(it.code, it.confidence, it.inferred) },
                 topics[a.id].orEmpty().map { HomePlacement.TopicScore(it.topic, it.confidence) }, categories[a.sourceId],
                 UrlCanonicalizer.host(a.url),
                 outsideTeamSports = OutsideTeamSports.isOutsideTeamStory(a.title, a.summary),
+                sourcePlace = sourceTown[a.sourceId],
+                // Same story grouping or same headline (sister stations): shown once, in the most local section.
+                sameStoryKeys = listOfNotNull(
+                    a.storyId?.let { "s$it" },
+                    TextNormalizer.clean(a.title).lowercase().replace(Regex("[^a-z0-9]+"), " ").trim().takeIf { it.length > 15 }?.let { "t$it" },
+                ),
             )
         }
         val byId = pool.associateBy { it.id }

@@ -17,7 +17,17 @@ object HomePlacement {
      * Shows articles tagged with [code] or any place inside it. With [dropOutsideTeamSports], an article
      * flagged [Candidate.outsideTeamSports] that would land here is left off the home page altogether.
      */
-    data class Place(override val key: String, val code: String, val dropOutsideTeamSports: Boolean = false) : Section
+    data class Place(
+        override val key: String,
+        val code: String,
+        val dropOutsideTeamSports: Boolean = false,
+        /**
+         * The home-place (Local) section: an article from a local station based in a different town
+         * ([Candidate.sourcePlace] outside [code], e.g. 980 CJME in Regina when home is Saskatoon) never
+         * lands here, so it falls to the province section instead.
+         */
+        val ownTownSourcesOnly: Boolean = false,
+    ) : Section
     /**
      * A subject section (e.g. Space & Defense): shows articles whose topic is one of [topics] (at
      * [minConfidence] or more), that carry one of [placeCodes] (the Space tag), or that come from a
@@ -57,6 +67,14 @@ object HomePlacement {
         val host: String? = null,
         /** A story about an outside-Saskatchewan city's own team (see OutsideTeamSports). */
         val outsideTeamSports: Boolean = false,
+        /** Town a local publisher is based in (its source place code), or null for non-local publishers. */
+        val sourcePlace: String? = null,
+        /**
+         * Keys that mark the same story: its story grouping and its normalized headline. Articles sharing
+         * any key appear once on the home page, in the most local section (sister stations such as CKOM,
+         * CJME and paNOW post the same story under the same headline).
+         */
+        val sameStoryKeys: List<String> = emptyList(),
     )
 
     /** True when [host] is one of [hosts] or a subdomain of one. */
@@ -82,6 +100,7 @@ object HomePlacement {
     ): Map<String, List<Long>> {
         val all = sections.associate { it.key to ArrayList<Candidate>() }
         val seen = HashSet<Long>()
+        val placed = ArrayList<Pair<Candidate, Section>>()
         for (a in candidates) {
             if (!seen.add(a.id)) continue
             val best = bestSection(sections, a) ?: continue
@@ -90,8 +109,9 @@ object HomePlacement {
                 // e.g. a CBC or CTV story about the United States: not shown under United States.
                 if (RegionSources.isExcluded(best.code, a.host)) continue
             }
-            all.getValue(best.key) += a
+            placed += a to best
         }
+        for ((a, best) in dedupeStories(sections, placed)) all.getValue(best.key) += a
         val byKey = sections.associateBy { it.key }
         return all.mapValues { (key, list) ->
             val s = byKey.getValue(key)
@@ -99,6 +119,38 @@ object HomePlacement {
                 if (s is Place && RegionSources.ruleFor(s.code) != null) { c -> RegionSources.isPrimary(s.code, c.host) } else { _ -> false }
             pickDiverse(list, primary, sizes[key] ?: perSection, publisherCaps[key] ?: Int.MAX_VALUE).map { it.id }
         }
+    }
+
+    /**
+     * Keeps one article per story ([Candidate.sameStoryKeys]): the copy in the most local place section
+     * (Saskatoon beats Saskatchewan beats Canada), then the newest. Order of [placed] is kept.
+     */
+    private fun dedupeStories(sections: List<Section>, placed: List<Pair<Candidate, Section>>): List<Pair<Candidate, Section>> {
+        if (placed.none { it.first.sameStoryKeys.isNotEmpty() }) return placed
+        // Union articles that share any key.
+        val parent = IntArray(placed.size) { it }
+        fun find(i: Int): Int { var x = i; while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
+        val firstWithKey = HashMap<String, Int>()
+        placed.forEachIndexed { i, (a, _) ->
+            for (k in a.sameStoryKeys) {
+                val j = firstWithKey.putIfAbsent(k, i) ?: continue
+                val ri = find(i); val rj = find(j)
+                if (ri != rj) parent[maxOf(ri, rj)] = minOf(ri, rj)
+            }
+        }
+        val order = sections.withIndex().associate { it.value.key to it.index }
+        fun rank(p: Pair<Candidate, Section>): Double {
+            val s = p.second
+            return if (s is Place) 1000.0 + (Gazetteer.get(s.code)?.level?.depth ?: 0) * 10 - (order[s.key] ?: 0) * 0.01 else -(order[s.key] ?: 0).toDouble()
+        }
+        val keep = HashMap<Int, Int>()
+        placed.indices.forEach { i ->
+            val r = find(i)
+            val cur = keep[r]
+            if (cur == null || rank(placed[i]) > rank(placed[cur])) keep[r] = i // ties keep the newer (earlier) one
+        }
+        val kept = keep.values.toHashSet()
+        return placed.filterIndexed { i, _ -> i in kept }
     }
 
     /** Publisher key for the per-publisher cap: the host without "www."; articles with no host are never capped. */
@@ -138,7 +190,8 @@ object HomePlacement {
         var bestScore = Double.NEGATIVE_INFINITY
         for (s in sections) {
             val score = when (s) {
-                is Place -> {
+                is Place -> if (s.ownTownSourcesOnly && a.sourcePlace != null &&
+                    a.sourcePlace != s.code && !Gazetteer.isAncestor(s.code, a.sourcePlace)) null else {
                     val conf = direct.filter { it.code == s.code || Gazetteer.isAncestor(s.code, it.code) }.maxOfOrNull { it.confidence }
                     // Confidence decides between different places; depth breaks ties in favour of the more specific section.
                     conf?.let { it * 100 + (Gazetteer.get(s.code)?.level?.depth ?: 0) }

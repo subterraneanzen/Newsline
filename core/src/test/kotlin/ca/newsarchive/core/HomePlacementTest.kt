@@ -140,4 +140,31 @@ class HomePlacementTest {
         assertEquals(5, HomeSizing.size(p("CA"), home)); assertEquals(2, HomeSizing.publisherCap(p("CA"), home))
         assertEquals(4, HomeSizing.size(p("US"), home)); assertEquals(3, HomeSizing.size(p("C-ME"), home))
     }
+
+    private val skHome = listOf(
+        HomePlacement.Place("LOCAL", "CA-SK:saskatoon", ownTownSourcesOnly = true),
+        HomePlacement.Place("CA-SK", "CA-SK"), HomePlacement.Place("CA", "CA"), HomePlacement.CatchAll("WORLD"),
+    )
+
+    @Test fun outOfTownStationGoesToProvince() {
+        val stoon = listOf(Tag("CA-SK:saskatoon", 1.0, false))
+        val cjme = Candidate(1, 1, stoon, host = "cjme.com", sourcePlace = "CA-SK:regina")
+        val ckom = Candidate(2, 1, stoon, host = "ckom.com", sourcePlace = "CA-SK:saskatoon")
+        val cbc = Candidate(3, 1, stoon, host = "cbc.ca")
+        assertEquals("CA-SK", HomePlacement.bestSection(skHome, cjme)?.key)
+        assertEquals("LOCAL", HomePlacement.bestSection(skHome, ckom)?.key)
+        assertEquals("LOCAL", HomePlacement.bestSection(skHome, cbc)?.key)
+    }
+
+    @Test fun sameStoryShownOnceInMostLocalSection() {
+        val stoon = listOf(Tag("CA-SK:saskatoon", 1.0, false))
+        // Newest first: CJME and paNOW copies are newer than CKOM's, but CKOM's lands in Local and wins.
+        val cjme = Candidate(1, 1, stoon, host = "cjme.com", sourcePlace = "CA-SK:regina", sameStoryKeys = listOf("tfire on 20th street"))
+        val panow = Candidate(2, 1, stoon, host = "panow.com", sourcePlace = "CA-SK:prince-albert", sameStoryKeys = listOf("s9"))
+        val ckom = Candidate(3, 1, stoon, host = "ckom.com", sourcePlace = "CA-SK:saskatoon", sameStoryKeys = listOf("tfire on 20th street", "s9"))
+        val other = Candidate(4, 1, stoon, host = "cjme.com", sourcePlace = "CA-SK:regina", sameStoryKeys = listOf("tsomething else entirely"))
+        val out = HomePlacement.assign(skHome, listOf(cjme, panow, ckom, other))
+        assertEquals(listOf(3L), out["LOCAL"])
+        assertEquals(listOf(4L), out["CA-SK"])
+    }
 }
